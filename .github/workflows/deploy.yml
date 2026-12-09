@@ -37,5 +37,14 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           DO_NOT_TRACK: "1"
         run: npm run deploy
+      # A new version takes a few seconds to reach every Cloudflare location, so
+      # a test started straight away can still be answered by the old one.
       - name: Test the live site
-        run: node scripts/smoke.mjs https://territory-guess.adrnel.workers.dev --no-score
+        run: |
+          sleep 20
+          for attempt in 1 2 3; do
+            if node scripts/smoke.mjs https://territory-guess.adrnel.workers.dev --no-score; then exit 0; fi
+            echo "Attempt $attempt failed; waiting before trying again."
+            sleep 30
+          done
+          exit 1
