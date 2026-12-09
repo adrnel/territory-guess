@@ -6,20 +6,25 @@ import { env } from "cloudflare:workers";
  * for local development, tests or deployment.
  */
 const SCHEMA = [
-  // Solo runs in progress. (`game_sessions` was the first version of this table,
-  // from before lives; it only ever held unfinished games, so it is dropped.)
+  // Solo runs in progress. (`game_sessions` and `runs` were earlier versions of
+  // this table, from before lives and before the clock; they only ever held
+  // unfinished games, so they are dropped.)
   `DROP TABLE IF EXISTS game_sessions`,
-  `CREATE TABLE IF NOT EXISTS runs (
+  `DROP TABLE IF EXISTS runs`,
+  // `share` and `deadline` are set while a map is on the player's screen and
+  // null between maps (after an answer, until the next map is asked for).
+  `CREATE TABLE IF NOT EXISTS solo_runs (
     id TEXT PRIMARY KEY,
     score INTEGER NOT NULL DEFAULT 0 CHECK(score >= 0),
     level INTEGER NOT NULL DEFAULT 1 CHECK(level >= 1),
     turn INTEGER NOT NULL DEFAULT 1 CHECK(turn >= 1),
     lives INTEGER NOT NULL CHECK(lives >= 0),
-    share REAL NOT NULL CHECK(share BETWEEN 0 AND 100),
+    share REAL CHECK(share BETWEEN 0 AND 100),
+    deadline INTEGER,
     expires_at INTEGER NOT NULL,
     completed_at INTEGER
   )`,
-  `CREATE INDEX IF NOT EXISTS idx_runs_expiry ON runs (expires_at)`,
+  `CREATE INDEX IF NOT EXISTS idx_solo_runs_expiry ON solo_runs (expires_at)`,
   `CREATE TABLE IF NOT EXISTS scores (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     game_id TEXT NOT NULL UNIQUE,

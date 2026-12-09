@@ -42,6 +42,7 @@ for (const path of ["/", "/play", "/leaderboard", "/host", "/join"]) {
 console.log("\nSolo run");
 const started = await call("/api/game/start", {});
 check(started.status === 200 && started.data.round.level === 1 && started.data.round.turn === 1 && started.data.lives === 3 && started.data.round.splats.length >= 16, "starts a run with three lives", JSON.stringify(started).slice(0, 200));
+check(started.data.timeLeftMs > 6000 && started.data.timeLeftMs <= 6700, `starts a six-second clock (${started.data.timeLeftMs} ms with allowance)`);
 check(!JSON.stringify(started.data).includes("share"), "does not leak the split");
 const gameId = started.data.gameId;
 
@@ -50,10 +51,20 @@ check((await call("/api/game/answer", { gameId, turn: 1, choice: 2 })).status ==
 check((await call("/api/game/answer", { gameId: crypto.randomUUID(), turn: 1, choice: 0 })).status === 404, "404s an unknown game");
 check((await call("/api/score", { gameId, name: "Cheater" })).status === 409, "refuses to post an unfinished run");
 check((await call("/api/score", { gameId, name: "Cheater", score: 999999 })).status === 409, "ignores a client-supplied score");
+check((await call("/api/game/answer", { gameId, turn: 1, choice: null })).status === 425, "can't claim the time has run out while it hasn't");
+check((await call("/api/game/next", { gameId, turn: 1 })).status === 409, "can't ask for a second map while one is on screen");
 
 let round = started.data.round;
 let turn = 1;
 const answer = (choice, at = turn) => call("/api/game/answer", { gameId, turn: at, choice });
+/** Asks for the next map and makes it the current one. */
+async function deal(expectLevel) {
+  turn += 1;
+  const next = await call("/api/game/next", { gameId, turn });
+  if (next.status !== 200 || next.data.round.turn !== turn || next.data.round.level !== expectLevel) check(false, `map ${turn}`, JSON.stringify(next).slice(0, 200));
+  round = next.data.round;
+  return next;
+}
 const CLEARED = 4;
 for (let level = 1; level <= CLEARED; level++) {
   let result;
@@ -69,28 +80,41 @@ for (let level = 1; level <= CLEARED; level++) {
   if (level === 1) {
     check(result.data.share === shareOf(round), `reveals the split after the guess (${result.data.share}%)`);
     check(Math.abs(Math.abs(result.data.share - 50) - 10) <= 0.2, "level 1 is a 60/40 board");
-    check((await answer(0, 1)).status === 409, "rejects an answer for an old board");
+    check(!result.data.nextRound && !JSON.stringify(result.data).includes("splats") && result.data.next.turn === 2 && result.data.next.level === 2, "the next map isn't handed over with the result");
+    check((await answer(0, 1)).status === 409, "rejects an answer for an old map");
+    check((await answer(0, 2)).status === 409, "rejects an answer for a map that hasn't been dealt");
+    const pair = await Promise.all([0, 1].map(() => call("/api/game/next", { gameId, turn: 2 })));
+    check(pair.map((r) => r.status).sort().join(",") === "200,409", "asking for the same map twice deals it once");
+    round = pair.find((r) => r.status === 200).data.round; turn = 2;
+    if (round.level !== 2) check(false, "second map is level 2");
+  } else if (result.data.score !== level || result.data.lives !== 3 || result.data.finished) {
+    check(false, `progress after level ${level}`, JSON.stringify(result.data).slice(0, 200));
+  } else {
+    await deal(level + 1);
   }
-  if (result.data.score !== level || result.data.lives !== 3 || result.data.finished || result.data.nextRound.level !== level + 1) check(false, `progress after level ${level}`, JSON.stringify(result.data).slice(0, 200));
-  round = result.data.nextRound;
-  turn += 1;
 }
 check(true, `clears ${CLEARED} levels, one point each, keeping all three lives`);
 
+const before = JSON.stringify(round.splats);
 const miss = await answer(1 - bigger(round));
-check(miss.status === 200 && miss.data.correct === false && miss.data.lives === 2 && miss.data.finished === false && miss.data.score === CLEARED,
+check(miss.status === 200 && miss.data.correct === false && miss.data.timedOut === false && miss.data.lives === 2 && miss.data.finished === false && miss.data.score === CLEARED,
   "a wrong pick costs a life but not the run", JSON.stringify(miss.data).slice(0, 200));
-check(miss.data.nextRound.level === CLEARED + 1 && miss.data.nextRound.turn === turn + 1 && JSON.stringify(miss.data.nextRound.splats) !== JSON.stringify(round.splats),
-  "and deals a new board at the same level");
-round = miss.data.nextRound; turn += 1;
-const second = await answer(1 - bigger(round));
-check(second.data.lives === 1 && second.data.finished === false, "second wrong pick: one life left");
-round = second.data.nextRound; turn += 1;
+await deal(CLEARED + 1);
+check(JSON.stringify(round.splats) !== before, "and the next map is a new one at the same level");
+
+// Let the clock run out, then send the right answer anyway: too late.
+await sleep(7300);
+const tooLate = await answer(bigger(round));
+check(tooLate.status === 200 && tooLate.data.timedOut === true && tooLate.data.correct === false && tooLate.data.lives === 1 && tooLate.data.finished === false,
+  "an answer after six seconds counts as time up and costs a life", JSON.stringify(tooLate.data).slice(0, 200));
+await deal(CLEARED + 1);
 check((await call("/api/score", { gameId, name: "Early" })).status === 409, "a run with lives left can't be posted");
-const wrong = await answer(1 - bigger(round));
-check(wrong.status === 200 && wrong.data.lives === 0 && wrong.data.finished === true && wrong.data.score === CLEARED && !wrong.data.nextRound,
-  "the third wrong pick ends the run and keeps the score", JSON.stringify(wrong.data));
+await sleep(7000);
+const timeout = await answer(null);
+check(timeout.status === 200 && timeout.data.timedOut === true && timeout.data.lives === 0 && timeout.data.finished === true && timeout.data.score === CLEARED && timeout.data.next === null,
+  "running out of time on the last life ends the run and keeps the score", JSON.stringify(timeout.data));
 check((await answer(bigger(round))).status === 409, "rejects answers after the run ends");
+check((await call("/api/game/next", { gameId, turn: turn + 1 })).status === 409, "deals no more maps after the run ends");
 check((await call("/api/score", { gameId, name: "   " })).status === 400, "requires a name");
 const score = CLEARED;
 
@@ -98,7 +122,7 @@ const dud = await call("/api/game/start", {});
 let dudRound = dud.data.round;
 for (let t = 1; t <= 3; t++) {
   const lost = await call("/api/game/answer", { gameId: dud.data.gameId, turn: t, choice: 1 - bigger(dudRound) });
-  dudRound = lost.data.nextRound;
+  if (!lost.data.finished) dudRound = (await call("/api/game/next", { gameId: dud.data.gameId, turn: t + 1 })).data.round;
 }
 check((await call("/api/score", { gameId: dud.data.gameId, name: "Zero" })).status === 409, "a run that cleared nothing can't be posted");
 

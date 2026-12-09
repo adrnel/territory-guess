@@ -267,6 +267,11 @@ export function gapFor(level: number): number {
   return 0.01;
 }
 
+/** How long a solo player has to pick, once the map is on screen. Running out costs a life, like a wrong pick. */
+export const SOLO_TIME_MS = 6000;
+/** Allowance, before the clock starts, for the map to reach the player and be drawn. */
+export const SOLO_GRACE_MS = 700;
+
 /** Lives at the start of a solo run. A wrong pick costs one. */
 export const START_LIVES = 3;
 

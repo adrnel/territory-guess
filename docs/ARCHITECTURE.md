@@ -69,8 +69,9 @@ the room was unloaded in the meantime.
 **6. Fewer round trips per action.** Latency a player feels is mostly network
 round trips, so the game is arranged to need as few as possible:
 
-- Answering a solo level is one request. The reply carries the result *and*
-  the next board, so there is no second request to fetch it.
+- Answering a solo level is one request, and fetching the next map is one
+  more. (They used to be combined, but then the next map was in the browser
+  before its clock had started.)
 - That request does one database read and one write. The write is guarded
   (`WHERE level = ?`) so two simultaneous answers can't both count, without
   needing a transaction.
@@ -113,7 +114,13 @@ browser is treated as a display and an input device only.
   grid and smooths it onto a canvas.
 - A solo score is the number of levels cleared, counted by the server, which
   also keeps the lives. Each board dealt has a `turn` number, and an answer
-  only counts for the current turn. A
+  only counts for the current turn.
+- The solo clock is the server's. A map is only generated when the player
+  asks for it (`/api/game/next`, or the first one at `/api/game/start`), and
+  its six seconds start then, plus a short allowance for it to arrive and be
+  drawn. So the next map can't be studied while the last result is still on
+  screen. An answer that arrives after the deadline counts as time up, whatever
+  it says, and costs a life. A
   leaderboard entry is copied from the server's record of a finished run, and
   each run can be posted once.
 - In a duel the board is not sent until the countdown ends, each player is
@@ -202,8 +209,9 @@ without a network, a clock or Cloudflare.
 
 **D1 (`territory-guess-db`)**
 
-- `runs` — one row per solo run: current level and turn, lives left, the
-  split of the board on screen, levels cleared, expiry. Abandoned rows are cleared out
+- `solo_runs` — one row per solo run: current level and turn, lives left, the
+  split of the board on screen and its deadline (both empty between boards),
+  levels cleared, expiry. Abandoned rows are cleared out
   occasionally when new games start.
 - `scores` — the leaderboard: name, score, when posted. Daily, weekly, monthly
   and all-time boards are all queries over this one table (calendar periods in

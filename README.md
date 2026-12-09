@@ -3,8 +3,9 @@
 Two colours share a map. Work out which takes up more of it.
 
 - **Solo Run** — pick the colour with more territory. Level 1 is a 60/40
-  split and each level the two get closer. You have three lives: a wrong pick
-  costs one and deals a new map at the same level. Your score is the number
+  split and each level the two get closer. You have six seconds per map and
+  three lives: a wrong pick, or running out of time, costs a life and the next
+  map is a new one at the same level. Your score is the number
   of levels cleared, and it can go on the global leaderboard.
 - **Duel** — share a 6-character room code or invite link with a friend. Each
   round you both see the same board (somewhere between 30/70 and 70/30) and
@@ -96,8 +97,9 @@ tests/                   Unit tests
 
 | Method | Route | Purpose |
 |---|---|---|
-| POST | `/api/game/start` | Start a solo run; returns the first map (never the split) and the lives |
-| POST | `/api/game/answer` | `{ gameId, turn, choice }` (choice `0` or `1`) → result, the split, lives left, next map |
+| POST | `/api/game/start` | Start a solo run; returns the first map (never the split), the lives and the time left |
+| POST | `/api/game/answer` | `{ gameId, turn, choice }` (choice `0`, `1`, or `null` when time ran out) → result, the split, lives left |
+| POST | `/api/game/next` | `{ gameId, turn }` → the next map, and starts its six-second clock |
 | POST | `/api/score` | `{ gameId, name }` → post a finished run to the leaderboard |
 | GET | `/api/leaderboard` | Top 100, 10 per page: `?period=day\|week\|month\|all&page=1` (`&entry=<id>` also returns that entry's rank in the period) |
 | POST | `/api/rooms` | Create a duel room; returns its code |

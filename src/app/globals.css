@@ -195,6 +195,8 @@ ul, ol { list-style: none; }
 /* On a desktop the board gives way so the whole duel fits the window without scrolling. */
 @media (min-width: 721px) {
   .panel-duel { padding-block: 16px; }
+  .panel-solo { padding-block: 16px; gap: 10px; }
+  .panel-solo .turf { width: min(100%, max(300px, calc((100dvh - 395px) * 16 / 9))); }
   .panel-duel .turf { width: min(100%, max(300px, calc((100dvh - 505px) * 16 / 9))); }
 }
 
